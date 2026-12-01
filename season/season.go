@@ -27,7 +27,9 @@ const (
 )
 
 // FoliageOrder is the foliage track's canonical order.
-var FoliageOrder = []Event{BudBreak, FirstLeaf, FullLeaf, Colour, LeafFall, Bare}
+var FoliageOrder = []Event{
+	BudBreak, FirstLeaf, FullLeaf, Colour, LeafFall, Bare,
+}
 
 // FloweringOrder is the flowering track's canonical order.
 var FloweringOrder = []Event{FirstBloom, PeakBloom, EndBloom}
@@ -36,44 +38,74 @@ var FloweringOrder = []Event{FirstBloom, PeakBloom, EndBloom}
 type LeafStage string
 
 const (
-	Dormant          LeafStage = "dormant"   // from the season before's bare to bud-break
-	BudBreaking      LeafStage = "bud-break" // bud-break to first-leaf
-	LeafOut          LeafStage = "leaf-out"  // first-leaf to full-leaf
-	InFullLeaf       LeafStage = "full-leaf" // full-leaf to colour
-	Colouring        LeafStage = "colouring" // colour to leaf-fall
-	Falling          LeafStage = "leaf-fall" // leaf-fall to bare
-	LeafStageUnknown LeafStage = "unknown"   // a bounding event has no answer
+	// Dormant runs from the season before's bare to bud-break.
+	Dormant LeafStage = "dormant"
+	// BudBreaking runs from bud-break to first-leaf.
+	BudBreaking LeafStage = "bud-break"
+	// LeafOut runs from first-leaf to full-leaf.
+	LeafOut LeafStage = "leaf-out"
+	// InFullLeaf runs from full-leaf to colour.
+	InFullLeaf LeafStage = "full-leaf"
+	// Colouring runs from colour to leaf-fall.
+	Colouring LeafStage = "colouring"
+	// Falling runs from leaf-fall to bare.
+	Falling LeafStage = "leaf-fall"
+	// LeafStageUnknown is when a bounding event has no answer.
+	LeafStageUnknown LeafStage = "unknown"
 )
 
 // BloomStatus is where the flowering is.
 type BloomStatus string
 
 const (
-	PreBloom     BloomStatus = "pre-bloom"  // before first-bloom
-	InBloom      BloomStatus = "in-bloom"   // first-bloom to end-bloom
-	PostBloom    BloomStatus = "post-bloom" // from end-bloom
-	BloomUnknown BloomStatus = "unknown"    // a bounding event has no answer
+	// PreBloom is before first-bloom.
+	PreBloom BloomStatus = "pre-bloom"
+	// InBloom runs from first-bloom to end-bloom.
+	InBloom BloomStatus = "in-bloom"
+	// PostBloom is from end-bloom.
+	PostBloom BloomStatus = "post-bloom"
+	// BloomUnknown is when a bounding event has no answer.
+	BloomUnknown BloomStatus = "unknown"
 )
 
 // Reason is why an event or a boundary has no date.
 type Reason string
 
 const (
-	NoModel         Reason = "no_model"          // the species has no model for the event
-	ThresholdNotMet Reason = "threshold_not_met" // the model never crossed its threshold
-	MissingClimate  Reason = "missing_climate"   // no weather for the season the event falls in
-	OutOfRange      Reason = "out_of_range"      // the place is outside the fit's range
+	// NoModel is when the species has no model for the event.
+	NoModel Reason = "no_model"
+	// ThresholdNotMet is when the model never crossed its threshold, or
+	// its day falls outside the season's drivers.
+	ThresholdNotMet Reason = "threshold_not_met"
+	// MissingClimate is when there is no weather for the season the event
+	// falls in.
+	MissingClimate Reason = "missing_climate"
+	// OutOfRange is when the place is outside the fit's range.
+	OutOfRange Reason = "out_of_range"
 )
 
 // Estimate is a predicted date and its range.
 type Estimate struct {
-	Day         calendar.Date
-	Early, Late calendar.Date // the interval; equal to Day for a single model
-	Level       float64       // the interval's coverage, e.g. 0.9; 0 for a single model
-	By          string        // the model or ensemble that made it
-	Calibrated  bool          // false: model and parameter spread given this weather, unchecked against held-out observations
-	Members     int           // ensemble or bootstrap members asked; 1 for a single model
-	NonCrossing int           // members whose threshold was never met; counted, not dropped
+	Day calendar.Date
+	// Early and Late are the interval; equal to Day for a single model.
+	Early, Late calendar.Date
+	// LateOpen is true when the interval has no upper bound within the
+	// season: enough members never cross that the late quantile is one
+	// of them. Late is then the season's last driver day, not a bound.
+	LateOpen bool
+	// Level is the interval's coverage, e.g. 0.9; 0 for a single model.
+	Level float64
+	// By is the model or ensemble that made it.
+	By string
+	// Calibrated is false when the interval is model and parameter spread
+	// given this weather, unchecked against held-out observations.
+	Calibrated bool
+	// Members is the ensemble or bootstrap members asked; 1 for a single
+	// model.
+	Members int
+	// NonCrossing is the members whose threshold was never met; counted,
+	// not dropped.
+	NonCrossing int
 }
 
 // Boundary is one end of a stage.
@@ -86,8 +118,10 @@ type Boundary struct {
 
 // Foliage is the leaf stage on one day.
 type Foliage struct {
-	Stage    LeafStage
-	Possible []LeafStage // when Stage is LeafStageUnknown: the stages it could be, in track order
+	Stage LeafStage
+	// Possible is, when Stage is LeafStageUnknown, the stages it could be,
+	// in track order.
+	Possible []LeafStage
 	From, To Boundary
 }
 
@@ -99,7 +133,9 @@ type Flowering struct {
 
 // Conflict is two events whose estimates came out against canonical order.
 type Conflict struct {
-	Earlier, Later Event // in canonical order; Later's day falls before Earlier's
+	// Earlier and Later are in canonical order; Later's day falls before
+	// Earlier's.
+	Earlier, Later Event
 }
 
 // Season is one plant's growing year at one place.

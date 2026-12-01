@@ -12,10 +12,15 @@ import (
 // It refuses an unknown model name and an unknown parameter name. A
 // parameter with no value given and no fixed default (see
 // DefaultParameters) is refused, as pyPhenology refuses to predict until
-// every parameter is set. A value outside the parameter's default range is
-// accepted and widens that parameter's range to hold it, because pyPhenology
-// takes a fixed value anywhere; WithParameters is the strict way to set a
-// value inside a range of your own.
+// every parameter is set.
+//
+// A value outside the parameter's default range is accepted and widens
+// that parameter's range to hold it, because pyPhenology takes a fixed
+// value anywhere; WithParameters is the strict way to set a value inside
+// a range of your own.
+//
+// A parameter pyPhenology fixes by default, given another value, is fixed
+// at that value, Min and Max equal to it, so a fit does not search it.
 func New(name string, params map[string]float64) (Model, error) {
 	def, ok := registry[name]
 	if !ok {
@@ -34,9 +39,11 @@ func New(name string, params map[string]float64) (Model, error) {
 
 // DefaultParameters returns the model's parameters with pyPhenology's
 // default search ranges. A parameter pyPhenology fixes by default has its
-// fixed value and Min and Max equal to it. Every other parameter has its
-// Value at the middle of its range, which is a place to start and not a
-// pyPhenology default: pyPhenology has no value there until a fit sets one.
+// fixed value and Min and Max equal to it.
+//
+// Every other parameter has its Value at the middle of its range, which
+// is a place to start and not a pyPhenology default: pyPhenology has no
+// value there until a fit sets one.
 func DefaultParameters(name string) ([]Parameter, error) {
 	def, ok := registry[name]
 	if !ok {
@@ -46,8 +53,9 @@ func DefaultParameters(name string) ([]Parameter, error) {
 }
 
 // fill turns values by name into a full parameter list in the model's
-// order. A value outside the default range widens the range; a parameter
-// with no value and no fixed default is an error.
+// order. A value outside the default range widens the range, and a value
+// for a fixed default fixes it there; a parameter with no value and no
+// fixed default is an error.
 func (d definition) fill(values map[string]float64) ([]Parameter, error) {
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		if d.position(name) < 0 {
@@ -62,7 +70,10 @@ func (d definition) fill(values map[string]float64) ([]Parameter, error) {
 			return nil, fmt.Errorf("%w: %s needs a value for %q",
 				ErrParameter, d.name, p.Name)
 		}
-		if given {
+		switch {
+		case given && p.Min == p.Max:
+			p.Value, p.Min, p.Max = value, value, value
+		case given:
 			p = Parameter{Name: p.Name, Value: value,
 				Min: min(p.Min, value), Max: max(p.Max, value)}
 		}
@@ -109,16 +120,25 @@ func (d definition) accept(given Parameter, i int, filled []bool) error {
 		return fmt.Errorf("%w: %s has no parameter %q",
 			ErrParameter, d.name, given.Name)
 	case filled[i]:
-		return fmt.Errorf("%w: %q is given twice", ErrParameter, given.Name)
+		return fmt.Errorf(
+			"%w: %q is given twice", ErrParameter, given.Name,
+		)
 	case !finite(given.Value, given.Min, given.Max):
-		return fmt.Errorf("%w: %q has a value or range that is not finite",
-			ErrParameter, given.Name)
+		return fmt.Errorf(
+			"%w: %q has a value or range that is not finite",
+			ErrParameter, given.Name,
+		)
 	case given.Min > given.Max:
-		return fmt.Errorf("%w: %q has its range the wrong way round: %g > %g",
-			ErrParameter, given.Name, given.Min, given.Max)
+		return fmt.Errorf(
+			"%w: %q has its range the wrong way round: %g > %g",
+			ErrParameter, given.Name, given.Min, given.Max,
+		)
 	case given.Value < given.Min || given.Value > given.Max:
-		return fmt.Errorf("%w: %q is %g, outside its range %g to %g",
-			ErrParameter, given.Name, given.Value, given.Min, given.Max)
+		return fmt.Errorf(
+			"%w: %q is %g, outside its range %g to %g",
+			ErrParameter, given.Name, given.Value,
+			given.Min, given.Max,
+		)
 	}
 	return nil
 }

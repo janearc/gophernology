@@ -34,15 +34,21 @@ type normalsStation struct {
 
 // LoadNormals reads every file matching pattern in fsys, each one
 // station's file from NOAA's normals-daily 1991-2020 access directory.
-// It refuses a file without a usable DLY-TAVG-NORMAL for every day of
-// the year, 29 February included.
-func LoadNormals(fsys fs.FS, pattern string, limits Limits) (*Normals, error) {
+// It refuses a file without a usable dly-tavg-normal (the daily mean
+// temperature normal) for every day of the year, 29 February included.
+func LoadNormals(
+	fsys fs.FS, pattern string, limits Limits,
+) (*Normals, error) {
 	names, err := fs.Glob(fsys, pattern)
 	if err != nil {
-		return nil, fmt.Errorf("climate: normals pattern %q: %w", pattern, err)
+		return nil, fmt.Errorf(
+			"climate: normals pattern %q: %w", pattern, err,
+		)
 	}
 	if len(names) == 0 {
-		return nil, fmt.Errorf("climate: no normals files match %q", pattern)
+		return nil, fmt.Errorf(
+			"climate: no normals files match %q", pattern,
+		)
 	}
 	n := &Normals{limits: limits}
 	for _, name := range names {
@@ -55,59 +61,103 @@ func LoadNormals(fsys fs.FS, pattern string, limits Limits) (*Normals, error) {
 	return n, nil
 }
 
+// normalsColumns are the columns a normals file must carry.
+var normalsColumns = []string{
+	"STATION", "DATE", "LATITUDE", "LONGITUDE", "ELEVATION", "NAME",
+	"DLY-TAVG-NORMAL",
+}
+
+// readNormals reads one station's normals file into a normalsStation.
 func readNormals(fsys fs.FS, name string) (normalsStation, error) {
 	raw, err := fs.ReadFile(fsys, name)
 	if err != nil {
-		return normalsStation{}, fmt.Errorf("climate: normals %s: %w", name, err)
+		return normalsStation{}, fmt.Errorf(
+			"climate: normals %s: %w", name, err,
+		)
 	}
 	sum := sha256.Sum256(raw)
 	r := csv.NewReader(strings.NewReader(string(raw)))
 	header, err := r.Read()
 	if err != nil {
-		return normalsStation{}, fmt.Errorf("climate: normals %s: header: %w", name, err)
+		return normalsStation{}, fmt.Errorf(
+			"climate: normals %s: header: %w", name, err,
+		)
 	}
 	col := map[string]int{}
 	for i, h := range header {
 		col[strings.TrimSpace(h)] = i
 	}
-	for _, want := range []string{"STATION", "DATE", "LATITUDE", "LONGITUDE", "ELEVATION", "NAME", "DLY-TAVG-NORMAL"} {
+	for _, want := range normalsColumns {
 		if _, ok := col[want]; !ok {
-			return normalsStation{}, fmt.Errorf("climate: normals %s: no %s column", name, want)
+			return normalsStation{}, fmt.Errorf(
+				"climate: normals %s: no %s column", name, want,
+			)
 		}
 	}
-	s := normalsStation{version: "sha256:" + hex.EncodeToString(sum[:]), mean: map[[2]int]float64{}}
+	s := normalsStation{
+		version: "sha256:" + hex.EncodeToString(sum[:]),
+		mean:    map[[2]int]float64{},
+	}
 	for line := 2; ; line++ {
 		rec, err := r.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return normalsStation{}, fmt.Errorf("climate: normals %s line %d: %w", name, line, err)
+			return normalsStation{}, fmt.Errorf(
+				"climate: normals %s line %d: %w",
+				name, line, err,
+			)
 		}
-		field := func(c string) string { return strings.TrimSpace(rec[col[c]]) }
+		field := func(c string) string {
+			return strings.TrimSpace(rec[col[c]])
+		}
 		if s.ID == "" {
 			s.ID, s.Name = field("STATION"), field("NAME")
-			for c, dst := range map[string]*float64{"LATITUDE": &s.Latitude, "LONGITUDE": &s.Longitude, "ELEVATION": &s.Elevation} {
+			places := map[string]*float64{
+				"LATITUDE":  &s.Latitude,
+				"LONGITUDE": &s.Longitude,
+				"ELEVATION": &s.Elevation,
+			}
+			for c, dst := range places {
 				v, err := strconv.ParseFloat(field(c), 64)
 				if err != nil {
-					return normalsStation{}, fmt.Errorf("climate: normals %s line %d: %s: %w", name, line, c, err)
+					return normalsStation{}, fmt.Errorf(
+						"climate: normals %s line %d: "+
+							"%s: %w",
+						name, line, c, err,
+					)
 				}
 				*dst = v
 			}
 		}
 		var month, day int
-		if _, err := fmt.Sscanf(field("DATE"), "%d-%d", &month, &day); err != nil {
-			return normalsStation{}, fmt.Errorf("climate: normals %s line %d: date %q: %w", name, line, field("DATE"), err)
+		_, err = fmt.Sscanf(field("DATE"), "%d-%d", &month, &day)
+		if err != nil {
+			return normalsStation{}, fmt.Errorf(
+				"climate: normals %s line %d: date %q: %w",
+				name, line, field("DATE"), err,
+			)
 		}
 		f, err := strconv.ParseFloat(field("DLY-TAVG-NORMAL"), 64)
-		if err != nil || !usable(f) {
-			return normalsStation{}, fmt.Errorf("climate: normals %s line %d: %w: mean %q is not a temperature", name, line, ErrNoClimate, field("DLY-TAVG-NORMAL"))
+		if err != nil || !Usable(f) {
+			return normalsStation{}, fmt.Errorf(
+				"climate: normals %s line %d: %w: "+
+					"mean %q is not a temperature",
+				name, line, ErrNoClimate,
+				field("DLY-TAVG-NORMAL"),
+			)
 		}
 		s.mean[[2]int{month, day}] = (f - 32) * 5 / 9
 	}
-	for d := (calendar.Date{Year: 2024, Month: time.January, Day: 1}); d.Year == 2024; d = d.AddDays(1) {
+	first := calendar.Date{Year: 2024, Month: time.January, Day: 1}
+	for d := first; d.Year == 2024; d = d.AddDays(1) {
 		if _, ok := s.mean[[2]int{int(d.Month), d.Day}]; !ok {
-			return normalsStation{}, fmt.Errorf("climate: normals %s: %w: no normal for %02d-%02d", name, ErrNoClimate, int(d.Month), d.Day)
+			return normalsStation{}, fmt.Errorf(
+				"climate: normals %s: %w: "+
+					"no normal for %02d-%02d",
+				name, ErrNoClimate, int(d.Month), d.Day,
+			)
 		}
 	}
 	return s, nil
@@ -124,7 +174,9 @@ func (n *Normals) Stations() []Station {
 
 // Daily is the typical daily mean at the place, from the nearest station
 // within the limits. It never falls back to a station beyond them.
-func (n *Normals) Daily(ctx context.Context, at calendar.Place, first, last calendar.Date) ([]float64, Provenance, error) {
+func (n *Normals) Daily(
+	ctx context.Context, at calendar.Place, first, last calendar.Date,
+) ([]float64, Provenance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, Provenance{}, err
 	}
@@ -144,19 +196,27 @@ func (n *Normals) Daily(ctx context.Context, at calendar.Place, first, last cale
 		}
 	}
 	if best == nil {
-		return nil, Provenance{}, fmt.Errorf("%w: no normals station within limits: %s", ErrNoClimate, strings.Join(why, "; "))
+		return nil, Provenance{}, fmt.Errorf(
+			"%w: no normals station within limits: %s",
+			ErrNoClimate, strings.Join(why, "; "),
+		)
 	}
 	out := make([]float64, 0, last.SubDays(first)+1)
 	for d := first; !d.After(last); d = d.AddDays(1) {
 		out = append(out, best.mean[[2]int{int(d.Month), d.Day}])
 	}
-	return out, provenance(NormalsSource, best.version, best.Station, at, true), nil
+	source := provenance(
+		NormalsSource, best.version, best.Station, at, true,
+	)
+	return out, source, nil
 }
 
 // checkSpan refuses dates off the calendar and a span that runs backwards.
 func checkSpan(first, last calendar.Date) error {
 	if !first.Valid() || !last.Valid() {
-		return fmt.Errorf("climate: %v to %v: not calendar dates", first, last)
+		return fmt.Errorf(
+			"climate: %v to %v: not calendar dates", first, last,
+		)
 	}
 	if last.Before(first) {
 		return fmt.Errorf("climate: %v is before %v", last, first)

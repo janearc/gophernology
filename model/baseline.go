@@ -9,10 +9,12 @@ import "github.com/janearc/gophernology/model/internal/transform"
 //
 // pyPhenology gives the day as a number that is not whole; Predict rounds
 // it to the nearest day, halves away from zero, and the index it returns
-// can be outside the drivers. The prediction is not ok when no day falls in
-// the window, and when the window ends before it starts, where pyPhenology
-// raises an error. Its parameters are intercept, slope, time_start and
-// time_length (fixed at 0 and 90 unless given). Build one with New.
+// can be outside the drivers.
+//
+// The prediction is not ok when no day falls in the window, and when the
+// window ends before it starts, where pyPhenology raises an error. Its
+// parameters are intercept, slope, time_start and time_length (fixed at 0
+// and 90 unless given). Build one with New.
 type Linear struct{ base }
 
 // Naive is pyPhenology's naive model (stat_models.py): the day of the year
@@ -29,7 +31,8 @@ func (m Linear) Predict(d Drivers) (day int, ok bool) {
 	mean := transform.MeanTemperature(d.Temperature, first, start,
 		start+m.value("time_length"))
 	// the product is rounded before it is added, as numpy does
-	return indexOf(first, float64(mean*m.value("slope"))+m.value("intercept"))
+	product := float64(mean * m.value("slope"))
+	return indexOf(first, product+m.value("intercept"))
 }
 
 // Predict returns the index of the day intercept + slope * latitude falls

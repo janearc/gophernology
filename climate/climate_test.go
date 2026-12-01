@@ -283,13 +283,13 @@ func TestRecordReadsPlainFilesAndRefusesBrokenOnes(t *testing.T) {
 
 func TestUsableRefusesSentinelsAndNonFinite(t *testing.T) {
 	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), -9999, -7777, -6666, -5555, -4444} {
-		if usable(v) {
-			t.Errorf("usable(%v)", v)
+		if Usable(v) {
+			t.Errorf("Usable(%v)", v)
 		}
 	}
 	for _, v := range []float64{0, -40, 43.0, -9998} {
-		if !usable(v) {
-			t.Errorf("!usable(%v)", v)
+		if !Usable(v) {
+			t.Errorf("!Usable(%v)", v)
 		}
 	}
 }

@@ -19,9 +19,6 @@ var (
 	sydney     = calendar.Place{Latitude: -33.87, Longitude: 151.21, Elevation: 40}
 )
 
-// edge is the zero Boundary: the season's own start or end.
-var edge = Boundary{}
-
 // day is a calendar date.
 func day(year int, month time.Month, d int) calendar.Date {
 	return calendar.Date{Year: year, Month: month, Day: d}

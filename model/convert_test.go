@@ -65,6 +65,36 @@ func TestDayOfYearAtIsJanuaryFirst(t *testing.T) {
 	}
 }
 
+// TestIndexOfDay: a whole day-of-year coordinate as an index, the
+// conversion fit uses for pyPhenology's day 999. Worked by hand from the
+// days between Start and the first 1 January on or after it.
+func TestIndexOfDay(t *testing.T) {
+	cases := []struct {
+		name  string
+		start calendar.Date
+		day   int
+		want  int
+	}{
+		{"1 January from 1 January", day(2020, time.January, 1), 1, 0},
+		// 999 - 1 = 998
+		{"day 999 from 1 January", day(2020, time.January, 1), 999, 998},
+		// 1 September 2026 is day -121: 1 - (-121) = 122
+		{"1 January from 1 September", day(2026, time.September, 1), 1, 122},
+		// 999 + 121 = 1120
+		{"day 999 from 1 September", day(2026, time.September, 1), 999,
+			1120},
+		// 1 March 2027 is day -305: 1 + 305 = 306
+		{"1 January from 1 March", day(2027, time.March, 1), 1, 306},
+		// 31 December 2026 is day 0
+		{"day 0 from 1 September", day(2026, time.September, 1), 0, 121},
+	}
+	for _, c := range cases {
+		if got := IndexOfDay(c.start, c.day); got != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
 // TestIndexOf: the day of the year as a number, rounded to the nearest
 // day with halves away from zero, then moved to an index.
 func TestIndexOf(t *testing.T) {
@@ -90,6 +120,20 @@ func TestIndexOf(t *testing.T) {
 	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
 		if _, ok := indexOf(1, bad); ok {
 			t.Errorf("indexOf(1, %v) was ok", bad)
+		}
+	}
+}
+
+// TestDriversContains: an index is an event of the season only from 0 to
+// one before the length of the drivers. Broken as a closed interval, the
+// index one past the last day would be taken.
+func TestDriversContains(t *testing.T) {
+	d := Drivers{Start: day(2027, time.January, 1),
+		Temperature: repeat(10, 3)}
+	for index, want := range map[int]bool{
+		-1: false, 0: true, 2: true, 3: false, 400: false} {
+		if got := d.Contains(index); got != want {
+			t.Errorf("Contains(%d) = %v, want %v", index, got, want)
 		}
 	}
 }

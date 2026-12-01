@@ -17,18 +17,22 @@ const (
 // Alternating is pyPhenology's Alternating model (alternating.py, after
 // Cannell and Smith 1983). From day t1 on, a day below threshold is a chill
 // day and a day at or above it adds R_f = max(T_i - threshold, 0) to the
-// growing degree sum. The event happens on the first day the sum is at
-// least a + b * exp(c * chill days so far). pyPhenology's code adds the
-// temperature itself, not the excess; see doc/departures.md. Its parameters
-// are threshold and t1 (fixed at 5 and 1 unless given), a, b and c. Build
-// one with New.
+// growing degree sum.
+//
+// The event happens on the first day the sum is at least a + b * exp(c *
+// chill days so far). pyPhenology's code adds the temperature itself, not
+// the excess; see doc/departures.md.
+//
+// Its parameters are threshold and t1 (fixed at 5 and 1 unless given), a,
+// b and c. Build one with New.
 type Alternating struct{ base }
 
 // MSB is pyPhenology's Macroscale Species-specific Budburst model
 // (alternating.py, after Jeong et al. 2013): Alternating with d times the
-// mean temperature of days 1 to 60 added to the curve. Its parameters are
-// threshold and t1 (fixed at 5 and 1 unless given), d, a, b and c. Build
-// one with New.
+// mean temperature of days 1 to 60 added to the curve.
+//
+// Its parameters are threshold and t1 (fixed at 5 and 1 unless given), d,
+// a, b and c. Build one with New.
 type MSB struct{ base }
 
 // Predict returns the index of the day the growing degree sum meets the
@@ -62,8 +66,10 @@ func alternate(p base, d Drivers, shift float64) (int, bool) {
 // sums is the running count of chill days and the running growing degree
 // sum, one value a day. Days before day t1 add nothing; a day below
 // threshold is a chill day; any other day adds its excess over threshold,
-// R_f = max(T_i - threshold, 0). pyPhenology's code adds the temperature
-// itself (alternating.py lines 65 to 68): see doc/departures.md.
+// R_f = max(T_i - threshold, 0).
+//
+// pyPhenology's code adds the temperature itself (alternating.py lines 65
+// to 68): see doc/departures.md.
 func sums(p base, d Drivers) (chill, warmth []float64) {
 	first := dayOfYearAt(d.Start)
 	threshold, onset := p.value("threshold"), p.value("t1")

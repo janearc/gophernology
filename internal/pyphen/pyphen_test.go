@@ -11,7 +11,7 @@ import (
 )
 
 // data is the pyPhenology datasets carried in the module.
-const data = "../../../testdata/pyphenology"
+const data = "../../testdata/pyphenology"
 
 // day is a calendar date.
 func day(year int, month time.Month, dayOfMonth int) calendar.Date {

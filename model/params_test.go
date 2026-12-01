@@ -153,6 +153,10 @@ func TestNewRefusals(t *testing.T) {
 // TestNewWidensRanges: a value outside the default range is taken, and the
 // range grows to hold it; a value inside leaves the range alone. Alternating
 // takes its fixed defaults when it is not given them.
+//
+// A parameter pyPhenology fixes by default, given another value, is fixed
+// at that value, so a fit does not search it. Broken by widening, a
+// threshold of 7 would be searched from 5 to 7.
 func TestNewWidensRanges(t *testing.T) {
 	m := must(t, "ThermalTime", map[string]float64{"t1": 500, "T": 0, "F": -4})
 	byName := map[string]Parameter{}
@@ -173,11 +177,13 @@ func TestNewWidensRanges(t *testing.T) {
 	if got := a.Parameters()[0]; got != want {
 		t.Errorf("Alternating threshold: got %+v, want %+v", got, want)
 	}
-	b := must(t, "Alternating",
-		map[string]float64{"a": 1, "b": 2, "c": -1, "threshold": 7})
-	given := Parameter{Name: "threshold", Value: 7, Min: 5, Max: 7}
-	if got := b.Parameters()[0]; got != given {
-		t.Errorf("Alternating threshold given: got %+v", got)
+	b := must(t, "Alternating", map[string]float64{
+		"a": 1, "b": 2, "c": -1, "threshold": 7, "t1": -3})
+	given := []Parameter{{Name: "threshold", Value: 7, Min: 7, Max: 7},
+		{Name: "t1", Value: -3, Min: -3, Max: -3}}
+	if got := b.Parameters()[:2]; !slices.Equal(got, given) {
+		t.Errorf("Alternating fixed parameters given: got %+v, want %+v",
+			got, given)
 	}
 }
 

@@ -11,9 +11,11 @@ import (
 //
 // Ten models are ported from pyPhenology: ThermalTime, M1, FallCooling,
 // Uniforc, Unichill, Alternating, MSB, Sequential, Linear and Naive. Each is
-// an immutable value built by New. Each answers in indexes into Drivers, and
-// converts to and from pyPhenology's day-of-year coordinates inside Predict
-// and nowhere else (see dayOfYearAt in convert.go).
+// an immutable value built by New.
+//
+// Each answers in indexes into Drivers, and converts to and from
+// pyPhenology's day-of-year coordinates inside Predict and nowhere else
+// (see dayOfYearAt in convert.go).
 
 // ErrUnknownModel is wrapped by New and DefaultParameters when no model has
 // the name.

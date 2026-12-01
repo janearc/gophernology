@@ -25,7 +25,10 @@ type Date struct {
 func New(year int, month time.Month, day int) (Date, error) {
 	d := Date{Year: year, Month: month, Day: day}
 	if !d.Valid() {
-		return Date{}, fmt.Errorf("calendar: %04d-%02d-%02d is not a calendar date", year, int(month), day)
+		return Date{}, fmt.Errorf(
+			"calendar: %04d-%02d-%02d is not a calendar date",
+			year, int(month), day,
+		)
 	}
 	return d, nil
 }
@@ -73,7 +76,8 @@ func DaysInYear(year int) int {
 
 // DayOfYear is 1 on 1 January, and 365 or 366 on 31 December.
 func (d Date) DayOfYear() int {
-	return d.serial() - Date{Year: d.Year, Month: time.January, Day: 1}.serial() + 1
+	first := Date{Year: d.Year, Month: time.January, Day: 1}
+	return d.serial() - first.serial() + 1
 }
 
 // AddDays moves the date n days, across month and year ends.
@@ -140,6 +144,7 @@ func fromSerial(z int) Date {
 	return Date{Year: year, Month: time.Month(month), Day: day}
 }
 
+// floorDiv divides a by b, rounding toward negative infinity.
 func floorDiv(a, b int) int {
 	q := a / b
 	if (a%b != 0) && ((a < 0) != (b < 0)) {
@@ -156,24 +161,42 @@ type Place struct {
 }
 
 // ErrInvalidPlace is the error Validate wraps.
-var ErrInvalidPlace = errors.New("calendar: not a place gophernology answers for")
+var ErrInvalidPlace = errors.New(
+	"calendar: not a place gophernology answers for",
+)
 
 // Validate refuses a latitude of exactly 0 (phenology on the equator is
 // out of scope), coordinates out of range, and values that are not
 // finite.
 func (p Place) Validate() error {
-	for name, v := range map[string]float64{"latitude": p.Latitude, "longitude": p.Longitude, "elevation": p.Elevation} {
+	values := map[string]float64{
+		"latitude":  p.Latitude,
+		"longitude": p.Longitude,
+		"elevation": p.Elevation,
+	}
+	for name, v := range values {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return fmt.Errorf("%w: %s is %v", ErrInvalidPlace, name, v)
+			return fmt.Errorf(
+				"%w: %s is %v", ErrInvalidPlace, name, v,
+			)
 		}
 	}
 	switch {
 	case p.Latitude == 0:
-		return fmt.Errorf("%w: latitude 0 is on the equator, which has no season", ErrInvalidPlace)
+		return fmt.Errorf(
+			"%w: latitude 0 is on the equator, which has no season",
+			ErrInvalidPlace,
+		)
 	case p.Latitude < -90 || p.Latitude > 90:
-		return fmt.Errorf("%w: latitude %g is beyond a pole", ErrInvalidPlace, p.Latitude)
+		return fmt.Errorf(
+			"%w: latitude %g is beyond a pole",
+			ErrInvalidPlace, p.Latitude,
+		)
 	case p.Longitude < -180 || p.Longitude > 180:
-		return fmt.Errorf("%w: longitude %g is outside -180 to 180", ErrInvalidPlace, p.Longitude)
+		return fmt.Errorf(
+			"%w: longitude %g is outside -180 to 180",
+			ErrInvalidPlace, p.Longitude,
+		)
 	}
 	return nil
 }

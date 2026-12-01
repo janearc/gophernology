@@ -2,7 +2,29 @@
   {
     "name": "Prunus × yedoensis",
     "common": "Yoshino cherry",
-    "events": {}
+    "events": {
+      "peak-bloom": {
+        "model": "Unichill",
+        "parameters": {
+          "t0": 37.192723752850085,
+          "C": 9.107769161994739,
+          "F": 4.871204739053692,
+          "b_f": -0.17118236017928723,
+          "c_f": 21.18396498476486,
+          "a_c": 0.32539700625377255,
+          "b_c": -9.192635348898005,
+          "c_c": 2.3514038352567823
+        },
+        "range": {"south": 38.80, "north": 38.95, "west": -77.10, "east": -76.95, "low": 0, "high": 30},
+        "studies": 1,
+        "cites": [
+          "Peak bloom at the Tidal Basin, 1942-2007: National Park Service and National Cherry Blossom Festival, as published in EPA Climate Change Indicators, cherry blossoms, figure 1 (2024)",
+          "Daily mean temperature, (TMAX + TMIN) / 2, Washington Reagan National Airport (USW00013743): NOAA GHCN-Daily",
+          "Chuine, I. (2000). A unified model for budburst of trees. Journal of Theoretical Biology 207(3), 337-347. doi:10.1006/jtbi.2000.2178",
+          "One site and one series: fitted to the Tidal Basin alone; held out 2008-2024, RMSE 3.07 days (doc/fits/yoshino-peak-bloom.md)"
+        ]
+      }
+    }
   },
   {
     "name": "Platanus × acerifolia",

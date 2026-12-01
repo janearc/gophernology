@@ -3,7 +3,9 @@ package gophernology
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -214,32 +216,361 @@ func TestSeasonOfComputesEveryEventOrSaysWhyNot(t *testing.T) {
 	}
 }
 
-func TestEnsemblesTakeTheWeightedMeanAndCountMembersThatNeverCross(t *testing.T) {
-	member := func(f, w float64) Member {
-		return Member{Model: "ThermalTime", Parameters: map[string]float64{"t1": 1, "T": 0, "F": f}, Weight: w}
+// TestTheDesignsNames: the root gives the design's names for stages,
+// statuses, reasons and events, each season's own value under it, and
+// season's types. Broken, a caller would write season.BudBreaking where
+// the design says BudBreak.
+func TestTheDesignsNames(t *testing.T) {
+	stages := map[LeafStage]season.LeafStage{
+		Dormant: season.Dormant, BudBreak: season.BudBreaking,
+		LeafOut: season.LeafOut, FullLeaf: season.InFullLeaf,
+		Colouring: season.Colouring, LeafFall: season.Falling,
+		LeafStageUnknown: season.LeafStageUnknown}
+	blooms := map[BloomStatus]season.BloomStatus{
+		PreBloom: season.PreBloom, InBloom: season.InBloom,
+		PostBloom: season.PostBloom, BloomUnknown: season.BloomUnknown}
+	reasons := map[Reason]season.Reason{
+		NoModel: season.NoModel, ThresholdNotMet: season.ThresholdNotMet,
+		MissingClimate: season.MissingClimate, OutOfRange: season.OutOfRange}
+	events := map[Event]season.Event{
+		EventBudBreak: season.BudBreak, EventFirstLeaf: season.FirstLeaf,
+		EventFullLeaf: season.FullLeaf, EventColour: season.Colour,
+		EventLeafFall: season.LeafFall, EventBare: season.Bare,
+		EventFirstBloom: season.FirstBloom, EventPeakBloom: season.PeakBloom,
+		EventEndBloom: season.EndBloom}
+	for root, own := range stages {
+		if root != own {
+			t.Errorf("stage %q is season's %q", root, own)
+		}
 	}
-	ens := Fitted{Model: "WeightedEnsemble", Members: []Member{member(300, 0.5), member(500, 0.25), member(1e9, 0.25)}, Range: world, Studies: 1, Cites: []string{"c"}}
-	s := Species{Name: "Ensemblus", Events: map[season.Event]Fitted{season.PeakBloom: ens}}
-	got, err := SeasonOf(context.Background(), s.Name, basin, 2027, WithClimate(normals(t)), WithSpecies(s))
+	for root, own := range blooms {
+		if root != own {
+			t.Errorf("status %q is season's %q", root, own)
+		}
+	}
+	for root, own := range reasons {
+		if root != own {
+			t.Errorf("reason %q is season's %q", root, own)
+		}
+	}
+	for root, own := range events {
+		if root != own {
+			t.Errorf("event %q is season's %q", root, own)
+		}
+	}
+	if len(stages) != 7 || len(blooms) != 4 || len(reasons) != 4 ||
+		len(events) != 9 {
+		t.Errorf("two names share a value")
+	}
+	var foliage season.Foliage = Foliage{From: Boundary{Event: EventBare}}
+	var flowering season.Flowering = Flowering{Status: InBloom}
+	var conflict season.Conflict = Conflict{Earlier: EventFirstBloom}
+	if foliage.From.Event != season.Bare || flowering.Status !=
+		season.InBloom || conflict.Earlier != season.FirstBloom {
+		t.Errorf("the types are not season's")
+	}
+}
+
+// daily is the shape of Climate.Daily, for a mock's DoAndReturn.
+type daily func(context.Context, Place, Date, Date) (
+	[]float64, Provenance, error)
+
+// steady is a Daily giving the same temperature on every day asked for.
+func steady(degrees float64) daily {
+	return func(_ context.Context, _ Place, first, last Date) (
+		[]float64, Provenance, error) {
+		series := make([]float64, last.SubDays(first)+1)
+		for i := range series {
+			series[i] = degrees
+		}
+		return series, Provenance{Source: "steady"}, nil
+	}
+}
+
+// flat is the generated Climate mock giving the same temperature on every
+// day it is asked for.
+func flat(t *testing.T, degrees float64) Climate {
+	t.Helper()
+	c := mocks.NewMockClimate(gomock.NewController(t))
+	c.EXPECT().Daily(gomock.Any(), gomock.Any(), gomock.Any(),
+		gomock.Any()).DoAndReturn(steady(degrees)).AnyTimes()
+	return c
+}
+
+// TestIndexToDateByHand pins the root's turn from a model's index to a
+// date, through the generated Climate mock, which expects each season's
+// window exactly. At a flat 10 °C, ThermalTime with t1 = 1 and T = 0 sums
+// 10 a day from 1 January.
+//
+// F = 100 is met on day 10, 10 January; F = 600 on day 60, which is 1
+// March in a common year (31 + 28 + 1) and 29 February in a leap year
+// (31 + 29).
+//
+// The north's season Y runs its drivers from 1 September of the year
+// before, 122 days (30 + 31 + 30 + 31) before 1 January: 10 January is
+// index 131.
+//
+// The south's season Y runs its drivers from 1 March of Y, 306 days (31 +
+// 30 + 31 + 30 + 31 + 31 + 30 + 31 + 30 + 31) before 1 January of Y + 1,
+// the first 1 January in them: 10 January of Y + 1 is index 315.
+func TestIndexToDateByHand(t *testing.T) {
+	sydney := Place{Latitude: -33.87, Longitude: 151.21, Elevation: 40}
+	s := Species{Name: "By hand", Events: map[season.Event]Fitted{
+		season.BudBreak: thermal(100), season.FirstLeaf: thermal(600)}}
+	cases := []struct {
+		name             string
+		at               Place
+		year             int
+		first, last      Date
+		january10, day60 Date
+	}{
+		{"north, a common year", basin, 2027,
+			day(2026, time.September, 1), day(2027, time.December, 31),
+			day(2027, time.January, 10), day(2027, time.March, 1)},
+		{"north, a leap year", basin, 2028,
+			day(2027, time.September, 1), day(2028, time.December, 31),
+			day(2028, time.January, 10), day(2028, time.February, 29)},
+		{"south, into a common year", sydney, 2026,
+			day(2026, time.March, 1), day(2027, time.June, 30),
+			day(2027, time.January, 10), day(2027, time.March, 1)},
+		{"south, into a leap year", sydney, 2027,
+			day(2027, time.March, 1), day(2028, time.June, 30),
+			day(2028, time.January, 10), day(2028, time.February, 29)},
+	}
+	for _, c := range cases {
+		mock := mocks.NewMockClimate(gomock.NewController(t))
+		mock.EXPECT().Daily(gomock.Any(), c.at, c.first, c.last).
+			DoAndReturn(steady(10)).Times(1)
+		got, err := SeasonOf(context.Background(), s.Name, c.at, c.year,
+			WithClimate(mock), WithSpecies(s))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		bud := got.Events[season.BudBreak].Day
+		leaf := got.Events[season.FirstLeaf].Day
+		if bud != c.january10 || leaf != c.day60 {
+			t.Errorf("%s: %v and %v, want %v and %v",
+				c.name, bud, leaf, c.january10, c.day60)
+		}
+	}
+}
+
+// member is ThermalTime from 1 January, base 0 °C, forcing f, weighing w.
+func member(f, w float64) Member {
+	return Member{Model: "ThermalTime", Weight: w,
+		Parameters: map[string]float64{"t1": 1, "T": 0, "F": f}}
+}
+
+// ensembleOf is a species whose peak bloom is an ensemble or bootstrap.
+func ensembleOf(name string, members ...Member) Species {
+	return Species{Name: "Ensemblus", Events: map[season.Event]Fitted{
+		season.PeakBloom: {Model: name, Members: members, Range: world,
+			Studies: 1, Cites: []string{"c"}}}}
+}
+
+// TestEnsemblesFollowFitsRule: the root answers an ensemble or a
+// bootstrap by fit's rule, at level 0.9: known only when the median
+// member crosses, weighted quantiles for the interval, and the median
+// member's day for a bootstrap.
+//
+// At a flat 10 °C summed from 1 January, forcing F is met on day F/10 of
+// 2027: 300 on 30 January, 400 on 9 February, 450 on 14 February, 500
+// on 19 February, 900 on 31 March. 1e9 is never met.
+func TestEnsemblesFollowFitsRule(t *testing.T) {
+	ctx := context.Background()
+	peakOf := func(s Species) (Estimate, season.Reason) {
+		t.Helper()
+		got, err := SeasonOf(ctx, s.Name, basin, 2027,
+			WithClimate(flat(t, 10)), WithSpecies(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		peak := season.PeakBloom
+		return got.Events[peak], got.Unknown[peak]
+	}
+	// The weighted mean is 0.04 x 30 + 0.48 x 40 + 0.44 x 45 + 0.04 x 50 =
+	// 42.2, day 42, 11 February. Running weights in day order are 0.04,
+	// 0.52, 0.96, 1: the 5% quantile is the first to reach 0.05, 9
+	// February; the 95% the first to reach 0.95, 14 February.
+	weighted, _ := peakOf(ensembleOf("WeightedEnsemble", member(300, 0.04),
+		member(400, 0.48), member(450, 0.44), member(500, 0.04)))
+	want := Estimate{Day: day(2027, time.February, 11),
+		Early: day(2027, time.February, 9),
+		Late:  day(2027, time.February, 14),
+		Level: 0.9, By: "WeightedEnsemble", Members: 4}
+	if weighted != want {
+		t.Errorf("weighted:\n got %+v\nwant %+v", weighted, want)
+	}
+	// A bootstrap's day is its median member's, 9 February, not the mean
+	// day 53.3, 22 February. Thirds reach 0.05 at the first member and
+	// 0.95 only at the last.
+	third := 1.0 / 3
+	boot, _ := peakOf(ensembleOf("BootstrapModel", member(300, third),
+		member(400, third), member(900, third)))
+	want = Estimate{Day: day(2027, time.February, 9),
+		Early: day(2027, time.January, 30),
+		Late:  day(2027, time.March, 31),
+		Level: 0.9, By: "BootstrapModel", Members: 3}
+	if boot != want {
+		t.Errorf("bootstrap:\n got %+v\nwant %+v", boot, want)
+	}
+	// A member that never crosses is counted and sorts after every day:
+	// running quarters reach 0.5 at 9 February, so the answer is known,
+	// the mean of 30, 40 and 50 is day 40, and the late end is open: no
+	// bound within the season, flagged, Late the window's last day and
+	// never a date outside it.
+	open, _ := peakOf(ensembleOf("WeightedEnsemble", member(300, 0.25),
+		member(400, 0.25), member(500, 0.25), member(1e9, 0.25)))
+	want = Estimate{Day: day(2027, time.February, 9),
+		Early: day(2027, time.January, 30),
+		Late:  day(2027, time.December, 31), LateOpen: true,
+		Level: 0.9, By: "WeightedEnsemble", Members: 4, NonCrossing: 1}
+	if open != want {
+		t.Errorf("one never crosses:\n got %+v\nwant %+v", open, want)
+	}
+	// The median member never crosses, so the event is unknown, though
+	// one member crossed.
+	_, why := peakOf(ensembleOf("WeightedEnsemble", member(300, 0.3),
+		member(1e9, 0.35), member(1e9, 0.35)))
+	if why != season.ThresholdNotMet {
+		t.Errorf("median never crosses: %q, want threshold_not_met", why)
+	}
+}
+
+// TestPredictionsOutsideTheDrivers: an index outside the drivers is not
+// an event of this season, and is unknown for threshold_not_met. Naive
+// with slope 0 answers its intercept as the day of the year.
+//
+// The 2027 drivers run from 1 September 2026, day -121, to 31 December
+// 2027, day 365: indexes 0 to 486. Day -200 is index -79 and day 500 is
+// index 621, both outside; day 100, 10 April 2027, is inside.
+func TestPredictionsOutsideTheDrivers(t *testing.T) {
+	naive := func(intercept float64) map[string]float64 {
+		return map[string]float64{"intercept": intercept, "slope": 0}
+	}
+	single := func(intercept float64) Fitted {
+		return Fitted{Model: "Naive", Parameters: naive(intercept),
+			Range: world, Studies: 1, Cites: []string{"c"}}
+	}
+	both := Fitted{Model: "WeightedEnsemble", Members: []Member{
+		{Model: "Naive", Parameters: naive(-200), Weight: 0.5},
+		{Model: "Naive", Parameters: naive(500), Weight: 0.5}},
+		Range: world, Studies: 1, Cites: []string{"c"}}
+	s := Species{Name: "Outlier", Events: map[season.Event]Fitted{
+		season.FirstBloom: single(-200), season.PeakBloom: single(100),
+		season.EndBloom: single(500), season.BudBreak: both}}
+	got, err := SeasonOf(context.Background(), s.Name, basin, 2027,
+		WithClimate(flat(t, 10)), WithSpecies(s))
 	if err != nil {
 		t.Fatal(err)
 	}
-	est := got.Events[season.PeakBloom]
-	if est.Members != 3 || est.NonCrossing != 1 || est.Level != 1 || est.Calibrated || !est.Early.Before(est.Late) ||
-		est.Day.Before(est.Early) || est.Day.After(est.Late) {
-		t.Fatalf("%+v", est)
+	outside := []season.Event{
+		season.FirstBloom, season.EndBloom, season.BudBreak}
+	for _, e := range outside {
+		if got.Unknown[e] != season.ThresholdNotMet {
+			t.Errorf("%s: %q, %+v; want threshold_not_met",
+				e, got.Unknown[e], got.Events[e])
+		}
 	}
-	// Two thirds of the crossing weight is on the early member, so the day
-	// sits a third of the way from Early to Late.
-	span := est.Late.SubDays(est.Early)
-	if d := est.Day.SubDays(est.Early); d < span/3-1 || d > span/3+1 {
-		t.Fatalf("day %v is %d of %d days after Early", est.Day, d, span)
+	peak := got.Events[season.PeakBloom].Day
+	if peak != day(2027, time.April, 10) {
+		t.Errorf("peak bloom inside the drivers: %v, want 2027-04-10", peak)
 	}
-	none := Fitted{Model: "WeightedEnsemble", Members: []Member{member(1e9, 1)}, Range: world, Studies: 1, Cites: []string{"c"}}
-	s.Events[season.PeakBloom] = none
-	got, err = SeasonOf(context.Background(), s.Name, basin, 2027, WithClimate(normals(t)), WithSpecies(s))
-	if err != nil || got.Unknown[season.PeakBloom] != season.ThresholdNotMet {
-		t.Fatalf("no member crosses: %+v %v", got, err)
+}
+
+// TestSeasonCitesOnlyTheFitsItApplied: a season cites a fit only when the
+// fit was applied, answering or never crossing. A fit whose range does
+// not hold the place cites nothing, nor does an event with no model.
+//
+// Broken, the far fit's study is cited for a season it had no part in.
+func TestSeasonCitesOnlyTheFitsItApplied(t *testing.T) {
+	answered, never, far := thermal(100), thermal(1e9), thermal(100)
+	answered.Cites = []string{"answered study"}
+	never.Cites = []string{"never met study"}
+	far.Cites = []string{"far study"}
+	far.Range = Range{South: -40, North: -30, West: 140, East: 155,
+		Low: 0, High: 500}
+	s := Species{Name: "Citus", Events: map[season.Event]Fitted{
+		season.BudBreak: answered, season.FirstLeaf: never,
+		season.FullLeaf: far}}
+	got, err := SeasonOf(context.Background(), s.Name, basin, 2027,
+		WithClimate(flat(t, 10)), WithSpecies(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Unknown[season.FirstLeaf] != season.ThresholdNotMet ||
+		got.Unknown[season.FullLeaf] != season.OutOfRange {
+		t.Fatalf("the fits did not apply as set up: %v", got.Unknown)
+	}
+	want := []string{"answered study", "never met study"}
+	if !slices.Equal(got.Cites, want) {
+		t.Errorf("cites %q, want %q", got.Cites, want)
+	}
+}
+
+// defective is the generated Climate mock giving a flat 10 °C season,
+// spoiled by edit.
+func defective(t *testing.T, edit func([]float64) []float64) Climate {
+	t.Helper()
+	c := mocks.NewMockClimate(gomock.NewController(t))
+	c.EXPECT().Daily(gomock.Any(), gomock.Any(), gomock.Any(),
+		gomock.Any()).DoAndReturn(func(ctx context.Context, at Place,
+		first, last Date) ([]float64, Provenance, error) {
+		series, provenance, err := steady(10)(ctx, at, first, last)
+		return edit(series), provenance, err
+	}).AnyTimes()
+	return c
+}
+
+// TestSeasonOfRefusesABadSeries: the root does not trust the Climate. A
+// series of the wrong length, or holding a value that is not finite or
+// is a missing-value sentinel, is ErrNoClimate, naming the day and why.
+//
+// The 2027 drivers are 487 days, 1 September 2026 (index 0) to 31
+// December 2027 (index 486). Index 10 is 11 September 2026; 122 is 1
+// January 2027; 200 is 20 March 2027, 78 days after it.
+func TestSeasonOfRefusesABadSeries(t *testing.T) {
+	set := func(i int, v float64) func([]float64) []float64 {
+		return func(s []float64) []float64 {
+			s[i] = v
+			return s
+		}
+	}
+	cases := []struct {
+		name string
+		edit func([]float64) []float64
+		want []string
+	}{
+		{"a day short", func(s []float64) []float64 { return s[:len(s)-1] },
+			[]string{"486 values", "487 days"}},
+		{"a day over", func(s []float64) []float64 { return append(s, 10) },
+			[]string{"488 values", "487 days"}},
+		{"not a number", set(10, math.NaN()),
+			[]string{"2026-09-11", "not finite"}},
+		{"infinite", set(200, math.Inf(1)),
+			[]string{"2027-03-20", "not finite"}},
+		{"minus infinite", set(0, math.Inf(-1)),
+			[]string{"2026-09-01", "not finite"}},
+		{"-9999", set(486, -9999), []string{"2027-12-31", "sentinel"}},
+		{"-4444", set(122, -4444), []string{"2027-01-01", "sentinel"}},
+	}
+	s := testus()
+	for _, c := range cases {
+		_, err := SeasonOf(context.Background(), s.Name, basin, 2027,
+			WithClimate(defective(t, c.edit)), WithSpecies(s))
+		if !errors.Is(err, ErrNoClimate) {
+			t.Errorf("%s: %v, want ErrNoClimate", c.name, err)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q does not say %q", c.name, err, w)
+			}
+		}
+	}
+	if _, err := SeasonOf(context.Background(), s.Name, basin, 2027,
+		WithClimate(defective(t, set(0, 10))), WithSpecies(s)); err != nil {
+		t.Errorf("a sound series: %v", err)
 	}
 }
 
@@ -300,14 +631,23 @@ func TestWhatReadsTheSeasonItNeeds(t *testing.T) {
 	}
 	// The record's first complete season is 1942, its drivers from
 	// September 1941; 1941's would start in September 1940, before TMAX and
-	// TMIN begin. So in January 1942 the season before has no weather: the
-	// boundary that needs it is unknown for missing_climate, and What still
-	// answers.
-	early, err := What(ctx, s.Name, basin, day(1942, time.January, 15), WithClimate(record(t)), WithSpecies(s))
+	// TMIN begin. So in January 1942 the season before has no weather, and
+	// What still answers. Dormancy is known only from a known bare, so the
+	// stage is unknown from bare, for missing_climate, and could be any
+	// stage, dormant last, up to the known bud-break.
+	early, err := What(ctx, s.Name, basin, day(1942, time.January, 15),
+		WithClimate(record(t)), WithSpecies(s))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if early.Foliage.Stage != season.Dormant || early.Foliage.From.Known || early.Foliage.From.Reason != season.MissingClimate {
+	every := []season.LeafStage{season.BudBreaking, season.LeafOut,
+		season.InFullLeaf, season.Colouring, season.Falling, season.Dormant}
+	from := early.Foliage.From
+	if early.Foliage.Stage != season.LeafStageUnknown ||
+		!slices.Equal(early.Foliage.Possible, every) ||
+		from.Event != season.Bare || from.Known ||
+		from.Reason != season.MissingClimate ||
+		early.Foliage.To.Event != season.BudBreak || !early.Foliage.To.Known {
 		t.Fatalf("15 January 1942 with no 1941 season: %+v", early.Foliage)
 	}
 }

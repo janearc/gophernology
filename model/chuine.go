@@ -5,19 +5,22 @@ import "github.com/janearc/gophernology/model/internal/transform"
 // Uniforc is pyPhenology's Uniforc model (chuine_models.py, after Chuine
 // 2000): a single phase forcing model. Each day from day t1 on adds a
 // forcing unit 1 / (1 + exp(b * (T - c))) for the day's temperature T, and
-// the event happens on the first day the units sum to at least F. The
-// units and their sum are float32, as in pyPhenology. Its parameters are
-// t1, F, b and c. Build one with New.
+// the event happens on the first day the units sum to at least F.
+//
+// The units and their sum are float32, as in pyPhenology. Its parameters
+// are t1, F, b and c. Build one with New.
 type Uniforc struct{ base }
 
 // Unichill is pyPhenology's Unichill model (chuine_models.py, after Chuine
 // 2000): a two phase model. Chilling units accumulate from day t0 by the
-// three parameter sigmoid of the temperature (a_c, b_c, c_c); forcing units
-// accumulate by the two parameter sigmoid (b_f, c_f) on the days after the
-// chilling sum has reached C, counting the day it does. The event happens
-// when the forcing units sum to at least F. Both sums are float32, as in
-// pyPhenology. Its parameters are t0, C, F, b_f, c_f, a_c, b_c and c_c.
-// Build one with New.
+// three parameter sigmoid of the temperature (a_c, b_c, c_c).
+//
+// Forcing units accumulate by the two parameter sigmoid (b_f, c_f) on the
+// days after the chilling sum has reached C, counting the day it does.
+//
+// The event happens when the forcing units sum to at least F. Both sums
+// are float32, as in pyPhenology. Its parameters are t0, C, F, b_f, c_f,
+// a_c, b_c and c_c. Build one with New.
 type Unichill struct{ base }
 
 // Predict returns the index of the day the forcing units reach F.
@@ -42,7 +45,8 @@ func (m Unichill) Predict(d Drivers) (day int, ok bool) {
 	b, c := m.value("b_f"), m.value("c_f")
 	forcing := make([]float32, len(d.Temperature))
 	for i, temperature := range d.Temperature {
-		// not "at least": a sum that is not a number is not below C either
+		// not "at least": a sum that is not a number is not below C
+		// either
 		if !(chilled[i] < required) {
 			forcing[i] = transform.Sigmoid2(temperature, b, c)
 		}

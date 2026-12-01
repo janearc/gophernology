@@ -1,8 +1,9 @@
 // Package transform holds the arithmetic the phenology models share: the
 // triangle and sigmoid responses, the forcing accumulator, the crossing
-// day, the mean temperature of a window, and day length. It is ported from
-// pyPhenology's models/utils/transforms.py (Taylor 2018, commit d82af2f);
-// see NOTICE at the module root.
+// day, the mean temperature of a window, and day length.
+//
+// It is ported from pyPhenology's models/utils/transforms.py (Taylor 2018,
+// commit d82af2f); see the notice file at the module root.
 //
 // pyPhenology works on numpy arrays; this works on one site-year's series
 // at a time. Where pyPhenology holds float32 (its sigmoids, and everything
@@ -21,8 +22,8 @@ const (
 	// daysPerYear is what pyPhenology adds to a day-of-year below 1 before
 	// it works out day length.
 	daysPerYear = 365
-	// solsticeShift moves a day of the year to a day counted from the winter
-	// solstice, in pyPhenology's day length.
+	// solsticeShift moves a day of the year to a day counted from the
+	// winter solstice, in pyPhenology's day length.
 	solsticeShift = 11
 	// halfYearDays is half the length of the year in days, 365.25 / 2.
 	halfYearDays = 182.625
@@ -55,10 +56,13 @@ func TriangleResponse(temperature, minimum, optimum, maximum float64) float64 {
 
 // Excess is the forcing response R_f(T_i) = max(T_i - base, 0) that
 // pyPhenology's docstrings give for ThermalTime, M1, Alternating and MSB:
-// the degrees of temperature above base. pyPhenology's code does not
-// compute it: it keeps the temperature itself on days at or above base.
-// See doc/departures.md. A temperature that is not a number comes back as
-// not a number, as the numpy sum would carry it.
+// the degrees of temperature above base.
+//
+// pyPhenology's code does not compute it: it keeps the temperature itself
+// on days at or above base. See doc/departures.md.
+//
+// A temperature that is not a number comes back as not a number, as the
+// numpy sum would carry it.
 func Excess(temperature, base float64) float64 {
 	if temperature < base {
 		return 0
@@ -128,9 +132,10 @@ func CrossingIndex[T Number](forcing []T, threshold T) (index int, ok bool) {
 
 // MeanTemperature is pyPhenology's mean_temperature: the mean of the days
 // whose day of the year is from start to end, both ends included. The first
-// day of the series has day of the year firstDay. It is NaN when no day
-// falls in the window, and when start is after end, where pyPhenology
-// raises an error.
+// day of the series has day of the year firstDay.
+//
+// It is NaN when no day falls in the window, and when start is after end,
+// where pyPhenology raises an error.
 func MeanTemperature(
 	temperature []float64, firstDay int, start, end float64,
 ) float64 {

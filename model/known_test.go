@@ -5,8 +5,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/janearc/gophernology/internal/pyphen"
 	"github.com/janearc/gophernology/model"
-	"github.com/janearc/gophernology/model/internal/pyphen"
 )
 
 // dataDir is pyPhenology's datasets, copied into the module.

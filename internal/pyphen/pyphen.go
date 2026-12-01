@@ -1,13 +1,18 @@
 // Package pyphen reads pyPhenology's test datasets (testdata/pyphenology)
 // and builds model.Drivers from them, the way pyPhenology's
 // utils.load_test_data and its predictor formatting do (models/utils/misc.py
-// temperature_only_data_prep). It is for tests.
+// temperature_only_data_prep).
+//
+// It is for tests, and sits at the module's root, not under model, so the
+// fit package's tests can import it too.
 //
 // pyPhenology's temperature files have a row for each site, year and day of
 // the year, with days before 1 January numbered 0, -1, ... A site-year's
 // rows become one Drivers whose Start is the date of its first row, and
-// whose index i is the day of the year first + i. Observations whose
-// site-year has no temperatures are dropped, as pyPhenology drops them.
+// whose index i is the day of the year first + i.
+//
+// Observations whose site-year has no temperatures are dropped, as
+// pyPhenology drops them.
 package pyphen
 
 import (
@@ -82,7 +87,9 @@ var files = map[string][2]string{
 func Load(dir, name string, phenophase int) (Dataset, error) {
 	names, ok := files[name]
 	if !ok {
-		return Dataset{}, fmt.Errorf("%w: no dataset %q", ErrDataset, name)
+		return Dataset{}, fmt.Errorf(
+			"%w: no dataset %q", ErrDataset, name,
+		)
 	}
 	observations, err := readObservations(
 		filepath.Join(dir, names[0]), phenophase)
@@ -127,7 +134,9 @@ func readTable(path string) (table, error) {
 	if strings.HasSuffix(path, ".gz") {
 		zipped, err := gzip.NewReader(file)
 		if err != nil {
-			return table{}, fmt.Errorf("%w: %s: %v", ErrDataset, path, err)
+			return table{}, fmt.Errorf(
+				"%w: %s: %v", ErrDataset, path, err,
+			)
 		}
 		defer zipped.Close()
 		in = zipped
@@ -177,8 +186,10 @@ func readObservations(path string, phenophase int) ([]Observation, error) {
 		if err != nil {
 			return nil, rowError(path, n, err)
 		}
-		o := Observation{Species: row[at[0]], Site: row[at[1]],
-			Year: numbers[0], DayOfYear: numbers[1], Phenophase: numbers[2]}
+		o := Observation{
+			Species: row[at[0]], Site: row[at[1]], Year: numbers[0],
+			DayOfYear: numbers[1], Phenophase: numbers[2],
+		}
 		if phenophase == AllPhenophases || o.Phenophase == phenophase {
 			kept = append(kept, o)
 		}
@@ -236,7 +247,9 @@ func readSeries(path string) (map[SiteYear]Series, error) {
 	for key, rows := range grouped {
 		s, err := build(key, rows)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s: %v", ErrDataset, path, err)
+			return nil, fmt.Errorf(
+				"%w: %s: %v", ErrDataset, path, err,
+			)
 		}
 		series[key] = s
 	}
@@ -271,20 +284,24 @@ func build(key SiteYear, rows []temperatureRow) (Series, error) {
 	})
 	first := rows[0].day
 	if first > 1 {
-		return Series{}, fmt.Errorf("%v starts on day %d, after 1 January",
-			key, first)
+		return Series{}, fmt.Errorf(
+			"%v starts on day %d, after 1 January", key, first,
+		)
 	}
+	january := calendar.Date{Year: key.Year, Month: time.January, Day: 1}
 	drivers := model.Drivers{
-		Start: calendar.Date{Year: key.Year, Month: time.January, Day: 1}.
-			AddDays(first - 1),
+		Start:    january.AddDays(first - 1),
 		Latitude: rows[0].latitude,
 	}
 	for i, row := range rows {
 		if row.day != first+i || row.latitude != drivers.Latitude {
-			return Series{}, fmt.Errorf("%v: day %d breaks the series",
-				key, row.day)
+			return Series{}, fmt.Errorf(
+				"%v: day %d breaks the series", key, row.day,
+			)
 		}
-		drivers.Temperature = append(drivers.Temperature, row.temperature)
+		drivers.Temperature = append(
+			drivers.Temperature, row.temperature,
+		)
 		drivers.DayLength = append(drivers.DayLength, row.dayLength)
 	}
 	return Series{Drivers: drivers, FirstDay: first}, nil

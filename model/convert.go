@@ -15,14 +15,17 @@ import (
 // gophernology numbers a season's days from Drivers.Start, which is 0.
 //
 // The two are tied here and nowhere else: day-of-year 1 is the first 1
-// January on or after Start. A northern season starting on 1 September of
-// the year before has 1 September at day -121 and 1 January at day 1; a
-// southern season starting on 1 March has 1 March at day -305 and the
-// following 1 January at day 1. The days are calendar days, so 366 is 1
-// January of the next year and a leap year's 29 February is one day in the
-// count. A series that starts after 1 January is numbered from the 1
-// January after it, so the caller who wants 1 January of the same year
-// must start on or before it.
+// January on or after Start.
+//
+// A northern season starting on 1 September of the year before has 1
+// September at day -121 and 1 January at day 1; a southern season
+// starting on 1 March has 1 March at day -305 and the following 1 January
+// at day 1.
+//
+// The days are calendar days, so 366 is 1 January of the next year and a
+// leap year's 29 February is one day in the count. A series that starts
+// after 1 January is numbered from the 1 January after it, so the caller
+// who wants 1 January of the same year must start on or before it.
 
 // dayOfYearAt is the day-of-year coordinate of index 0, the day Start. The
 // coordinate of index i is dayOfYearAt(Start) + i.
@@ -32,6 +35,13 @@ func dayOfYearAt(start calendar.Date) int {
 		reference = januaryFirst(start.Year + 1)
 	}
 	return 1 - reference.SubDays(start)
+}
+
+// IndexOfDay is the index, in drivers that start on start, of a whole
+// day-of-year coordinate. It is exported so fit counts pyPhenology's day
+// 999 by this conversion, not one of its own.
+func IndexOfDay(start calendar.Date, dayOfYear int) int {
+	return dayOfYear - dayOfYearAt(start)
 }
 
 // januaryFirst is 1 January of the year.

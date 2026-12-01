@@ -237,21 +237,49 @@ func TestTargetAMissingNextSeason(t *testing.T) {
 	}
 }
 
-// TestTargetAMissingPreviousSeason asks before bud-break with no
-// previous season. The plant is dormant, its start unknown for
-// missing_climate. Broken, the stage would be unknown or the start this
-// season's bare; with the previous season given, the start is its bare.
+// TestTargetAMissingPreviousSeason asks before bud-break with the
+// previous season's bare unknown, for each reason, and with no previous
+// season at all. Dormancy is known only from a known bare, so the stage
+// is unknown from that bare and its reason.
+//
+// It could be any stage from the previous season's last known foliage
+// event (leaf-fall here, or the start of the track when none is known)
+// to bud-break, dormant last. Broken, it would answer dormant with an
+// unknown start; with the bare known, it is dormant.
 func TestTargetAMissingPreviousSeason(t *testing.T) {
 	p, s, n := northern()
 	february := day(2025, time.February, 1)
-	alone := ask(t, nil, s, n, february)
-	want := Foliage{Stage: Dormant,
-		From: unknown(Bare, MissingClimate), To: known(s, BudBreak)}
-	if !foliageEqual(alone.Foliage, want) {
-		t.Errorf("no prev: %+v, want %+v", alone.Foliage, want)
+	every := []LeafStage{
+		BudBreaking, LeafOut, InFullLeaf, Colouring, Falling, Dormant}
+	sinceLeafFall := []LeafStage{Falling, Dormant}
+	unknownFrom := func(possible []LeafStage, r Reason) Foliage {
+		return Foliage{Stage: LeafStageUnknown, Possible: possible,
+			From: unknown(Bare, r), To: known(s, BudBreak)}
+	}
+	type previousCase struct {
+		name string
+		prev *Season
+		want Foliage
+	}
+	cases := []previousCase{
+		{"no previous season", nil, unknownFrom(every, MissingClimate)}}
+	for _, r := range []Reason{
+		MissingClimate, ThresholdNotMet, NoModel, OutOfRange} {
+		nothing := build(washington, 2024, schedule{}, r)
+		cases = append(cases,
+			previousCase{string(r) + ", leaf-fall known",
+				without(p, Bare, r), unknownFrom(sinceLeafFall, r)},
+			previousCase{string(r) + ", nothing known", nothing,
+				unknownFrom(every, r)})
+	}
+	for _, c := range cases {
+		got := ask(t, c.prev, s, n, february).Foliage
+		if !foliageEqual(got, c.want) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
 	}
 	given := ask(t, p, s, n, february)
-	want.From = known(p, Bare)
+	want := Foliage{Stage: Dormant, From: known(p, Bare), To: known(s, BudBreak)}
 	if !foliageEqual(given.Foliage, want) {
 		t.Errorf("prev given: %+v, want %+v", given.Foliage, want)
 	}

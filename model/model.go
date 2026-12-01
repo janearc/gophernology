@@ -1,7 +1,7 @@
 // Package model holds the phenology models: each predicts the day an
 // event happens from one place's season of weather. The models are ported
 // from pyPhenology (Taylor 2018, doi 10.21105/joss.00827, commit d82af2f);
-// see NOTICE at the module root.
+// see the notice file at the module root.
 package model
 
 import "github.com/janearc/gophernology/calendar"
@@ -13,6 +13,13 @@ type Drivers struct {
 	Temperature []float64 // daily mean, °C
 	DayLength   []float64 // hours
 	Latitude    float64   // degrees north
+}
+
+// Contains reports whether an index is a day of the drivers, from 0 to
+// one before their length. A prediction outside them is not an event of
+// this season, whatever ok a model gave with it.
+func (d Drivers) Contains(index int) bool {
+	return index >= 0 && index < len(d.Temperature)
 }
 
 // Model predicts the index into Drivers of the day an event happens.

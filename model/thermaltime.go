@@ -23,17 +23,20 @@ type ThermalTime struct{ base }
 // M1 is pyPhenology's M1 model (thermaltime.py), the thermal time model
 // with a day length correction, after Bluemel and Chmielewski 2012, Eq.
 // (23): the forcing rate is scaled by the day length, R_f(T_i) = max(T_i -
-// T, 0) * (L_i / 10)^k, with L_i the hours from sunrise to sunset on day i
-// (Drivers.DayLength), and the event happens on the first day the sum of
-// R_f from day t1 is at least F. The 10 hours only normalise F.
+// T, 0) * (L_i / 10)^k, with L_i the hours from sunrise to sunset on day i.
+//
+// The hours are in Drivers.DayLength. The event happens on the first day
+// the sum of R_f from day t1 is at least F. The 10 hours only normalise F.
 //
 // pyPhenology's docstring puts (L_i / 24)^k on the threshold instead, which
 // is not the paper, and its code works the factor out and never uses it; it
-// also sums the temperature, not the excess. See doc/departures.md. With
-// k = 0 the factor is 1 and M1 is ThermalTime. For k > 0 a longer day gives
-// more forcing and an earlier event. M1 gives no prediction when DayLength is
-// not the length of Temperature. Its parameters are t1, T, F and k. Build one
-// with New.
+// also sums the temperature, not the excess. See doc/departures.md.
+//
+// With k = 0 the factor is 1 and M1 is ThermalTime. For k > 0 a longer day
+// gives more forcing and an earlier event.
+//
+// M1 gives no prediction when DayLength is not the length of Temperature.
+// Its parameters are t1, T, F and k. Build one with New.
 type M1 struct{ base }
 
 // FallCooling is pyPhenology's fall senescence model (thermaltime.py,
@@ -56,9 +59,10 @@ func (m ThermalTime) Predict(d Drivers) (day int, ok bool) {
 // heat is each day's thermal time unit, max(T_i - T, 0) from day t1 on.
 func heat(p base, d Drivers) []float64 {
 	limit := p.value("T")
-	return forcingSeries(d, p.value("t1"), func(temperature float64) float64 {
+	response := func(temperature float64) float64 {
 		return transform.Excess(temperature, limit)
-	})
+	}
+	return forcingSeries(d, p.value("t1"), response)
 }
 
 // Predict returns the index of the first day the sum of the day length

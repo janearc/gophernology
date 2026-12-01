@@ -208,7 +208,8 @@ func TestNothingIsGuessed(t *testing.T) {
 // other day is unknown. Broken by treating the peak as a boundary, the
 // peak day would start from it; broken by dropping the rule, the peak
 // day would be unknown; broken by spreading it, the day after would be
-// in bloom.
+// in bloom. With no previous season, its bare is unknown and the foliage
+// could be any stage, dormant last.
 func TestPeakOnly(t *testing.T) {
 	s := peakOnly()
 	run := []*Season{s}
@@ -223,7 +224,7 @@ func TestPeakOnly(t *testing.T) {
 			From: peak, To: unknown(EndBloom, NoModel)}},
 	})
 	anyStage := []LeafStage{
-		Dormant, BudBreaking, LeafOut, InFullLeaf, Colouring, Falling}
+		BudBreaking, LeafOut, InFullLeaf, Colouring, Falling, Dormant}
 	checkFoliage(t, run, []foliageCase{
 		{day(2025, time.April, 1), Foliage{Stage: LeafStageUnknown,
 			Possible: anyStage,

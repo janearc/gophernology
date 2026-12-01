@@ -107,12 +107,15 @@ func Needs(this Season, on calendar.Date) (prev, next bool) {
 // WhatInSeason answers for one date from seasons already computed. prev
 // and next may be nil; a boundary that needs a missing one is unknown for
 // missing_climate. Stages are half-open and ties follow canonical order.
+//
 // An unknown event leaves the stage unknown with the known boundaries
 // kept. Events out of canonical order are named as conflicts, and the
 // days they disagree on are unknown, bounded by the pair.
 //
 // Dormant runs from the previous season's bare to this season's
 // bud-break, and from this season's bare to the next season's bud-break.
+// It is known only from a known bare.
+//
 // On a known bare or peak-bloom day, an unknown event after it is taken
 // to fall later. Pre-bloom begins and post-bloom ends at the season's
 // edge, which is the zero Boundary. The State's maps and slices are its
@@ -148,11 +151,36 @@ func trim(prev, this, next *Season, on calendar.Date) (*Season, *Season) {
 	return prev, next
 }
 
-// foliageOn is the foliage on the date.
+// foliageOn is the foliage on the date. A From with no answer is the
+// previous season's bare, the only mark a reading can start from without
+// passing it. Dormancy is known only from a known bare, so then the stage
+// is unknown, from that bare and its reason.
+//
+// It could be any stage from the previous season's last known foliage
+// event onward: the same bracket as anywhere else, across the season line.
 func foliageOn(prev, this, next *Season, on calendar.Date) Foliage {
 	r := foliageTrack(prev, this, next).read(on, LeafStageUnknown)
-	return Foliage{
+	f := Foliage{
 		Stage: r.stage, Possible: r.possible, From: r.from, To: r.to}
+	if !f.From.Known {
+		f.Stage = LeafStageUnknown
+		since := sinceLastKnown(prev)
+		f.Possible = unique(slices.Concat(since, f.Possible))
+	}
+	return f
+}
+
+// sinceLastKnown is the foliage stages from the previous season's last
+// known foliage event to dormancy, in canonical order, dormant last. With
+// no foliage event known, or no previous season, it is every stage.
+func sinceLastKnown(prev *Season) []LeafStage {
+	last := 0
+	for i, e := range FoliageOrder {
+		if boundaryOf(prev, e).Known {
+			last = i
+		}
+	}
+	return leafStagesAfter[last:]
 }
 
 // floweringOn is the flowering on the date.
@@ -169,7 +197,9 @@ func check(prev, this, next *Season, on calendar.Date) error {
 		return fmt.Errorf("%w: %v", ErrInvalidDate, on)
 	}
 	if this == nil {
-		return fmt.Errorf("%w: no season to answer from", ErrInvalidSeasons)
+		return fmt.Errorf(
+			"%w: no season to answer from", ErrInvalidSeasons,
+		)
 	}
 	if err := this.Place.Validate(); err != nil {
 		return err
@@ -212,7 +242,8 @@ func conflicts(this *Season) []Conflict {
 		for i, earlier := range order {
 			for _, later := range order[i+1:] {
 				if inverted(this, earlier, later) {
-					found = append(found, Conflict{earlier, later})
+					pair := Conflict{earlier, later}
+					found = append(found, pair)
 				}
 			}
 		}
@@ -258,7 +289,9 @@ func marksOf(s *Season, order []Event) []mark {
 	marks := make([]mark, 0, len(order))
 	for _, e := range order {
 		holds := e == Bare || e == PeakBloom
-		marks = append(marks, mark{boundary: boundaryOf(s, e), holds: holds})
+		marks = append(marks, mark{
+			boundary: boundaryOf(s, e), holds: holds,
+		})
 	}
 	return marks
 }
@@ -312,8 +345,11 @@ func (t track[S]) read(on calendar.Date, unknown S) reading[S] {
 			from: t.marks[high].boundary, to: t.marks[low].boundary}
 	}
 	if first, last, ok := t.run(low, high-1); ok {
-		return reading[S]{stage: t.stages[low],
-			from: t.marks[first].boundary, to: t.marks[last+1].boundary}
+		return reading[S]{
+			stage: t.stages[low],
+			from:  t.marks[first].boundary,
+			to:    t.marks[last+1].boundary,
+		}
 	}
 	to := t.marks[high].boundary
 	if !to.Known {
@@ -367,11 +403,16 @@ func (t track[S]) run(first, last int) (int, int, bool) {
 
 // span is the stages first to last, each once, in track order.
 func (t track[S]) span(first, last int) []S {
-	var possible []S
-	for _, s := range t.stages[first : last+1] {
-		if !slices.Contains(possible, s) {
-			possible = append(possible, s)
+	return unique(t.stages[first : last+1])
+}
+
+// unique is the stages each once, in the order they are first met.
+func unique[S comparable](stages []S) []S {
+	var once []S
+	for _, s := range stages {
+		if !slices.Contains(once, s) {
+			once = append(once, s)
 		}
 	}
-	return possible
+	return once
 }

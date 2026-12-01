@@ -1,7 +1,8 @@
 # gophernology: design
 
-Decided 2026-12-01, after two reviews. This is the contract the first
-slices are built to; a change to it is a change to this file first.
+Decided 2026-12-01, after two reviews, and amended the same day after
+the first code review to say what is true. This is the contract the
+first slices are built to; a change to it is a change to this file first.
 
 ## What it does
 
@@ -11,28 +12,34 @@ plant's leaf stage and flowering status on that date, the events that bound
 them, and how sure it is of each.
 
 Phenology is the timing of recurring events in a plant's year: buds
-breaking, leaves opening, flowering, leaves colouring, leaves falling. These
-events follow the weather more than the calendar. A Yoshino cherry needs
-enough winter cold and then enough spring warmth before it blooms, which is
-why its peak bloom moves by weeks from year to year.
+breaking, leaves opening, flowering, leaves colouring, leaves falling.
+These events follow the weather more than the calendar.
+
+A Yoshino cherry needs enough winter cold and then enough spring warmth
+before it blooms, which is why its peak bloom moves by weeks from year to
+year.
 
 gophernology treats a plant as one thing on a timeline. It knows nothing of
 a plant's shape. A renderer that knows how to draw a tree asks gophernology
 what state the foliage is in, then draws that state. The state is the only
 thing that passes between them.
 
-It is written in Go and depends on celestial
-(`github.com/janearc/celestial`) for day length at a latitude and date.
+It is written in Go. Day length at a latitude and date is pyPhenology's
+approximation, `model.DayLength`, until celestial
+(`github.com/janearc/celestial`) has a sun (janearc/celestial#3); then it
+comes from celestial.
 
 ## Where it comes from
 
 The models, their fitting, and the ensembles are a port of pyPhenology
 (Taylor 2018, *Journal of Open Source Software*, doi 10.21105/joss.00827),
 MIT-licensed, pinned at commit `d82af2f`. Ported code keeps pyPhenology's
-copyright notice and licence text in `NOTICE`. pyPhenology computes day
-length itself with an approximation; gophernology asks celestial instead.
-Everything else ports as written, and the port is held to pyPhenology's own
-answers (see "Checking").
+copyright notice and licence text in `NOTICE`.
+
+pyPhenology computes day length itself with an approximation, and so
+does gophernology until celestial has a sun. Everything else ports as
+written, save what `departures.md` lists, and the port is held to
+pyPhenology's own answers (see "Checking").
 
 What gophernology adds: answering for a date rather than an event, carrying
 uncertainty and its reasons through to the answer, seasons in both
@@ -89,16 +96,18 @@ Each season's drivers start early enough to count the winter's chilling:
 - **South:** 1 March of *Y* to 30 June of *Y* + 1.
 
 Driver index 0 is `Drivers.Start`, and the index of any date is
-`date.SubDays(drivers.Start)`. pyPhenology's day-of-year coordinates, with
-negative days reaching into the previous year, are converted at each ported
-model's boundary and nowhere else, with 365- and 366-day years counted
-correctly.
+`date.SubDays(drivers.Start)`.
+
+pyPhenology's day-of-year coordinates, with negative days reaching into
+the previous year, are converted at each ported model's boundary and
+nowhere else, with 365- and 366-day years counted correctly.
 
 A query looks at its own season first. A neighbouring season is computed
 only when a boundary crosses into it: dormancy from the previous season's
-`bare`, or into the next season's `bud-break`. A July query in the north
-with that year's weather succeeds even when the years either side have no
-climate data.
+`bare`, or into the next season's `bud-break`.
+
+A July query in the north with that year's weather succeeds even when the
+years either side have no climate data.
 
 ## Events and tracks
 
@@ -147,6 +156,7 @@ Rules that hold on both tracks:
 - **Nothing is guessed.** When an event bounding the query date has no
   answer, the known boundaries are kept and the stage is unknown:
   `LeafStageUnknown` with the stages it could be, or `BloomUnknown`.
+
   Example: full leaf on 20 May, leaf fall on 20 October, no model for
   colour; on 1 October the stage is `LeafStageUnknown`, possibly `FullLeaf`
   or `Colouring`.
@@ -159,9 +169,19 @@ Rules that hold on both tracks:
   they bound is unknown. Dates are never swapped.
 - **Missing next-season weather.** On a known `bare` day the stage is
   `Dormant`, its start known and its end unknown for `missing_climate`.
-  After that day, once `bud-break` could have happened, the stage is
-  `LeafStageUnknown`, `bare` stays in the season, and the unresolved
-  boundary carries `missing_climate`.
+
+  On every later date of the season the stage is `LeafStageUnknown`:
+  nothing bounds the earliest `bud-break`. `bare` stays in the season,
+  and the unresolved boundary carries `missing_climate`.
+- **Dormancy is known only from a known `bare`.** Before this season's
+  `bud-break`, with the season before's `bare` unknown for any reason,
+  the stage is `LeafStageUnknown`, and `From` is that `bare` with its
+  reason.
+
+  It could be any stage from the season before's last known foliage
+  event, or from the start of the track when there is none, to
+  `bud-break`, in canonical order with `Dormant` last: the same bracket
+  as anywhere else, across the season line.
 
 ## The answer
 
@@ -196,6 +216,13 @@ const (
 	MissingClimate  Reason = "missing_climate"   // no weather for the season the event falls in
 	OutOfRange      Reason = "out_of_range"      // the place is outside the fit's range
 )
+```
+
+`threshold_not_met` also covers a prediction outside the season's
+window: a day before the first of the season's drivers or after the last
+is not an event of this season.
+
+```go
 
 // Boundary is one end of a stage.
 type Boundary struct {
@@ -251,7 +278,7 @@ type Season struct {
 	Events     map[Event]Estimate // events with an answer
 	Unknown    map[Event]Reason   // events without one, and why
 	Provenance Provenance
-	Cites      []string
+	Cites      []string // the fits applied: answered or threshold_not_met
 }
 
 // State is the answer for one date.
@@ -261,10 +288,10 @@ type State struct {
 	On         Date
 	Foliage    Foliage
 	Flowering  Flowering
-	Events     map[Event]Estimate // from the seasons the answer used
+	Events     map[Event]Estimate // from the season the date belongs to
 	Conflicts  []Conflict
-	Provenance Provenance
-	Cites      []string
+	Provenance Provenance // the date's own season's
+	Cites      []string   // the date's own season's
 }
 
 // SeasonOf computes one season whole.
@@ -279,22 +306,35 @@ func WhatInSeason(prev, this, next *Season, on Date) (State, error)
 func What(ctx context.Context, species string, at Place, on Date, opts ...Option) (State, error)
 ```
 
+These are the root package's names, aliases of the `season` package's
+own. `season` names three stages differently, `BudBreaking`,
+`InFullLeaf` and `Falling`, and its events have no `Event` prefix,
+because there events and stages share one package.
+
 `What` is `SeasonOf` and `WhatInSeason` together; both paths apply the same
-rules. There is no cache inside the package. A caller asking about many
-dates computes the season once with `SeasonOf` and asks `WhatInSeason` for
-each date. Every map and slice in a returned `Season` or `State` is the
-caller's own copy.
+rules. There is no cache inside the package.
+
+A `State`'s `Events`, `Provenance` and `Cites` come from the season the
+date belongs to. A neighbouring season's events appear only in the
+boundaries they bound.
+
+A caller asking about many dates computes the season once with
+`SeasonOf` and asks `WhatInSeason` for each date. Every map and slice in
+a returned `Season` or `State` is the caller's own copy.
 
 Errors, wrapped with their particulars and tested with `errors.Is`:
 
 ```go
 var (
 	ErrUnknownSpecies = errors.New("gophernology: species not in the catalogue")
-	ErrInvalidPlace   = errors.New("gophernology: not a place gophernology answers for")
-	ErrInvalidDate    = errors.New("gophernology: not a calendar date")
-	ErrNoClimate      = errors.New("gophernology: no climate data for this place and season")
+	ErrInvalidPlace   = calendar.ErrInvalidPlace // "calendar: not a place gophernology answers for"
+	ErrInvalidDate    = season.ErrInvalidDate    // "season: not a calendar date"
+	ErrNoClimate      = climate.ErrNoClimate     // "climate: no climate data for this place and season"
 )
 ```
+
+Each error keeps the prefix of the package that owns it. `errors.Is` is
+the contract, not the text.
 
 A place outside a species' fitted range is not an error: the events are
 unknown for `out_of_range`, so a caller still gets what is known.
@@ -315,14 +355,25 @@ Daily mean only; minimum and maximum are not drivers in this design. Every
 `Climate` refuses values that are `NaN`, infinite, or a sentinel such as
 `-9999`, and returns `ErrNoClimate` rather than a series with holes.
 
-The default is `Normals`, built on NOAA's 1991-2020 U.S. Daily Climate
-Normals, 29 February included. They give the typical year at a place, and
-their `Provenance` says `Typical`. `Normals` uses the nearest station within
-a maximum distance and elevation difference, says which one, and returns
-`ErrNoClimate` where there is none. It never falls back to a distant
-station. The normals are data, kept in their own module
-(`gophernology-data`) the way celestial-data keeps celestial's catalogues,
-so the library does not carry every station in the country.
+The root does not take a `Climate`'s word for it. A series whose length
+is not one value a day from first to last, or holding such a value, is
+`ErrNoClimate`, naming the day and why.
+
+There is no default `Climate` until the normals data module exists:
+`WithClimate` is required, and without it every answer is
+`ErrNoClimate`.
+
+Then the default is `Normals`, built on NOAA's 1991-2020 U.S. Daily
+Climate Normals, 29 February included. They give the typical year at a
+place, and their `Provenance` says `Typical`.
+
+`Normals` uses the nearest station within a maximum distance and
+elevation difference, says which one, and returns `ErrNoClimate` where
+there is none. It never falls back to a distant station.
+
+The normals are data, kept in their own module (`gophernology-data`) the
+way celestial-data keeps celestial's catalogues, so the library does not
+carry every station in the country.
 
 ## Models
 
@@ -331,7 +382,7 @@ so the library does not carry every station in the country.
 type Drivers struct {
 	Start       Date
 	Temperature []float64 // daily mean, °C
-	DayLength   []float64 // hours, from celestial
+	DayLength   []float64 // hours, model.DayLength until celestial has a sun
 	Latitude    float64
 }
 
@@ -355,9 +406,10 @@ type Parameter struct {
 
 Ported from pyPhenology, with its names: `ThermalTime`, `M1`, `Uniforc`,
 `Unichill`, `Alternating`, `MSB`, `Sequential`, `FallCooling`, and the
-baselines `Linear` and `Naive`. The shared arithmetic (triangle and sigmoid
-responses, the forcing accumulator, the crossing day) is one internal
-package.
+baselines `Linear` and `Naive`.
+
+The shared arithmetic (triangle and sigmoid responses, the forcing
+accumulator, the crossing day) is one internal package.
 
 ## Fitting and ensembles
 
@@ -378,21 +430,38 @@ func Fit(ctx context.Context, m Model, obs []Observation, drivers map[SiteSeason
 evolution, ported, not borrowed, and compared with SciPy's run single
 process with a fixed seed. Basin hopping and brute force follow.
 
+Where the port departs from SciPy's and pyPhenology's algorithms (PCG
+for numpy's generator, no L-BFGS-B polish, stacking solved rather than
+searched) is in `departures.md`.
+
 - `Ensemble`: several models, equal weights.
 - `WeightedEnsemble`: weights by stacking (Dormann et al. 2018) over
-  repeated held-out splits, then every member refitted on the whole
-  training set with those weights.
+  repeated held-out splits, solved on the simplex, then every member
+  refitted on the whole training set with those weights.
 - `Bootstrap`: one model fitted on many resamples; its spread is an
   `Estimate`'s interval. A member that never crosses its threshold is
   counted in `NonCrossing`, not dropped.
 
+An ensemble or bootstrap answers by one rule, fit's, wherever it is
+asked: known only when its median member crosses, the interval from
+weighted quantiles at level 0.9, and the day the weighted mean of the
+members that crossed, or for a `Bootstrap` the median member's.
+
+When the late quantile falls on a member that never crossed, the
+interval has no upper bound within the season. The estimate says so
+with `LateOpen`, and its `Late` is the season's last driver day, never
+a date outside the window.
+
 Observations reach `Fit` as dated events. Exact-date records, such as the
-National Park Service's peak bloom dates, pass through as they are. Turning
-status records (a plant seen without open buds on one visit, with them on
-the next) into dated events is its own step, written when the first such
-dataset is chosen: grouped by individual plant and episode, never pooled
-across plants, with a bracket-width limit, and the midpoint of the
-admissible days as the target.
+National Park Service's peak bloom dates, pass through as they are.
+
+Turning status records (a plant seen without open buds on one visit, with
+them on the next) into dated events is its own step, written when the
+first such dataset is chosen.
+
+It is grouped by individual plant and episode, never pooled across
+plants, with a bracket-width limit, and the midpoint of the admissible
+days as the target.
 
 ## Species
 
@@ -433,21 +502,25 @@ func Catalogue() []Species
 Every entry cites its studies and the range they were fitted over. A
 species resting on one study says so in `Studies` and in its citation; its
 interval comes from the bootstrap on the observations that exist and is
-not widened by a guessed amount. An event enters the catalogue only with
-a fit; anything else is `no_model`.
+not widened by a guessed amount.
+
+An event enters the catalogue only with a fit; anything else is
+`no_model`.
 
 The catalogue starts with Yoshino cherry (*Prunus × yedoensis*), London
 plane (*Platanus × acerifolia*), Japanese maple (*Acer palmatum*), bigleaf
 hydrangea (*Hydrangea macrophylla*), and Botta's pocket gopher (*Thomomys
-bottae*). The last two share a foliage response and are tested as giving
-identical seasons.
+bottae*).
+
+The last two share a foliage response and are tested as giving identical
+seasons.
 
 ## Checking
 
 - **The port is faithful.** On pyPhenology's Vaccinium and aspen data, each
-  model with known parameters predicts the days pyPhenology predicts, first
-  with pyPhenology's day lengths, then with celestial's, the difference
-  reported.
+  model with known parameters predicts the days pyPhenology predicts,
+  with pyPhenology's day lengths. The same check with celestial's, the
+  difference reported, waits for janearc/celestial#3.
 - **Fitting is faithful.** Differential evolution's loss and held-out
   predictions land within a stated tolerance of SciPy's, pinned version,
   `workers=1`, fixed seed.
@@ -459,21 +532,25 @@ identical seasons.
 Two acceptance targets close the first slices.
 
 **A, a synthetic season.** A made-up temperature series and a known event
-schedule from late *Y* - 1 through *Y*, every event present. The tests
-check membership on every transition day, including dormancy across the
-new year; ties; an inverted pair reported; a July query with the
-neighbouring years' weather withheld; both missing-next-season cases; and a
-Southern Hemisphere season built from its own southern drivers, not a
-northern one shifted half a year.
+schedule from late *Y* - 1 through *Y*, every event present.
+
+The tests check membership on every transition day, including dormancy
+across the new year; ties; an inverted pair reported.
+
+They also check a July query with the neighbouring years' weather
+withheld; both missing-next-season cases; and a Southern Hemisphere
+season built from its own southern drivers, not a northern one shifted
+half a year.
 
 **B, Yoshino peak bloom.** `Unichill` fitted to the Park Service's Tidal
 Basin peak-bloom dates (peak is when 70% of the Yoshino blossoms are open)
 against daily mean temperature at one pinned Washington station, over a
-fixed range of years, the later years held out. Every other Yoshino event
-is `no_model`. The tests check that the season gives a peak-bloom estimate
-with its model, citation and provenance; that the peak day is `InBloom`
-with both boundaries `no_model` and the foliage `LeafStageUnknown`; and
-that a day before the peak is `BloomUnknown`.
+fixed range of years, the later years held out.
+
+Every other Yoshino event is `no_model`. The tests check that the season
+gives a peak-bloom estimate with its model, citation and provenance; that
+the peak day is `InBloom` with both boundaries `no_model` and the foliage
+`LeafStageUnknown`; and that a day before the peak is `BloomUnknown`.
 
 ## Not in scope
 
